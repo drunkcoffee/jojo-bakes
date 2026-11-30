@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 const WHATSAPP_NUMBER = '601110788823';
-const PICKUP_CONFIG = { pickupStart: '18:45', pickupEnd: '22:30', pickupIntervalMinutes: 10, pickupBufferMinutes: 15 };
+const PICKUP_CONFIG = { pickupStart: '18:45', pickupEnd: '22:30', pickupIntervalMinutes: 15, pickupBufferMinutes: 15, timeZone: 'Asia/Kuala_Lumpur' };
 const LANG_KEY = 'jojo-bakes-language';
 const photo = (file) => `/assets/products/${file}`;
 const money = (amount) => `RM${amount.toFixed(2)}`;
@@ -57,9 +57,10 @@ const translations = {
     decreaseQuantity: '减少数量',
     increaseQuantity: '增加数量',
     selectPickupTime: '选择取餐时间',
-    todayEvery: `今天 · 每 ${PICKUP_CONFIG.pickupIntervalMinutes} 分钟一个时段`,
-    closedToday: '今天已结束，明天再来找 Jojo。',
+    todayEvery: `每 ${PICKUP_CONFIG.pickupIntervalMinutes} 分钟一个时段`,
+    closedToday: '今天已结束，已自动安排明天取餐。',
     pickupRequired: '请选择取餐时间',
+    nowAsap: 'NOW / ASAP',
     paymentMethod: '付款方式',
     cash: '现金',
     qr: 'QR',
@@ -85,7 +86,6 @@ const translations = {
     orderTime: '下单时间',
     pickupTime: '取餐时间',
     orderItems: '订单内容',
-    subtotal: '小计',
     waitConfirm: '下单后请等我们 WhatsApp 确认。',
     warningClassic: '请至少选一个口味',
     warningMochiStyle: '麻薯方式也要选一个',
@@ -140,9 +140,10 @@ const translations = {
     decreaseQuantity: 'Decrease quantity',
     increaseQuantity: 'Increase quantity',
     selectPickupTime: 'Select Pickup Time',
-    todayEvery: `Today · every ${PICKUP_CONFIG.pickupIntervalMinutes} minutes`,
-    closedToday: 'Orders are closed for today. Please come back tomorrow.',
+    todayEvery: `Every ${PICKUP_CONFIG.pickupIntervalMinutes} minutes`,
+    closedToday: 'Today is closed; tomorrow pickup is selected automatically.',
     pickupRequired: 'Please select a pickup time',
+    nowAsap: 'NOW / ASAP',
     paymentMethod: 'Payment Method',
     cash: 'Cash',
     qr: 'QR',
@@ -168,7 +169,6 @@ const translations = {
     orderTime: 'Order Time',
     pickupTime: 'Pickup Time',
     orderItems: 'Order Items',
-    subtotal: 'Subtotal',
     waitConfirm: 'Please wait for our WhatsApp confirmation after ordering.',
     warningClassic: 'Please choose at least one flavour',
     warningMochiStyle: 'Please choose a mochi style',
@@ -265,6 +265,7 @@ const mochiTiers = [
       { id: 'taro', name: flavours.taro },
       { id: 'apam-balik', name: flavours.apamBalik },
       { id: 'nutella', name: flavours.nutella },
+      { id: 'black-sesame-sauce', name: { zh: '黑芝麻酱', en: 'Black Sesame Sauce' }, price: 11 },
     ],
   },
   {
@@ -276,6 +277,7 @@ const mochiTiers = [
       { id: 'pistachio', name: flavours.pistachio, price: 13 },
       { id: 'pistachio-chocolate-kunafa', name: flavours.pistachioChocolateKunafa, price: 15 },
       { id: 'pistachio-kunafa', name: flavours.pistachioKunafa, price: 16 },
+      { id: 'black-sesame-peanut-sauce', name: { zh: '黑芝麻 + 花生酱', en: 'Black Sesame + Peanut Sauce' }, price: 13 },
     ],
   },
 ];
@@ -344,6 +346,7 @@ const drinks = [
   ['jasmine-matcha', { zh: '茉莉抹茶', en: 'Jasmine Matcha' }, 10, { zh: '淡淡花香。', en: 'Light jasmine aroma.' }, 'drink-jasmine-matcha.jpg'],
   ['thai-milk-tea', { zh: '泰式奶茶', en: 'Thai Milk Tea' }, 7, { zh: '甜香奶茶，喝起来顺。', en: 'Sweet, creamy Thai milk tea.' }, 'drink-thai-milk-tea.png'],
   ['cocoa', { zh: '可可', en: 'Cocoa' }, 6, { zh: '小朋友也会喜欢。', en: 'Easy cocoa, kid-friendly.' }, 'drink-cocoa.jpg'],
+  ['jasmine-cocoa', { zh: '茉莉可可', en: 'Jasmine Cocoa' }, 8, { zh: '茉莉花香配可可。', en: 'Cocoa with a light jasmine aroma.' }, 'drink-cocoa.jpg'],
   ['strawberry-cocoa', { zh: '草莓可可', en: 'Strawberry Cocoa' }, 8, { zh: '草莓配可可。', en: 'Strawberry with cocoa.' }, 'drink-strawberry-cocoa.jpg'],
 ].map(([id, name, price, description, image]) => ({
   id,
@@ -393,14 +396,40 @@ function SeriesCard({ product, options, onAdd, lang, title = product.name, serie
 
 function minutesFromTime(value) { const [hours, minutes] = value.split(':').map(Number); return hours * 60 + minutes; }
 function clockLabel(minutes) { const hours = Math.floor(minutes / 60); const mins = minutes % 60; const suffix = hours >= 12 ? 'PM' : 'AM'; const twelve = hours % 12 || 12; return `${twelve}:${String(mins).padStart(2, '0')} ${suffix}`; }
-function orderCreatedAt(lang) { return new Intl.DateTimeFormat(lang === 'zh' ? 'zh-MY' : 'en-MY', { dateStyle: 'medium', timeStyle: 'short', hour12: false }).format(new Date()); }
-function getPickupSlots() {
-  const now = new Date();
-  const earliest = now.getHours() * 60 + now.getMinutes() + PICKUP_CONFIG.pickupBufferMinutes;
-  const start = minutesFromTime(PICKUP_CONFIG.pickupStart); const end = minutesFromTime(PICKUP_CONFIG.pickupEnd);
-  return Array.from({ length: Math.floor((end - start) / PICKUP_CONFIG.pickupIntervalMinutes) + 1 }, (_, index) => start + index * PICKUP_CONFIG.pickupIntervalMinutes)
-    .filter((minutes) => minutes >= earliest).map((minutes) => ({ value: minutes, label: clockLabel(minutes) }));
+function malaysiaDateParts(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: PICKUP_CONFIG.timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date);
+  return Object.fromEntries(parts.filter(({ type }) => type !== 'literal').map(({ type, value }) => [type, Number(value)]));
 }
+function isSameMalaysiaDate(left, right) { return left.year === right.year && left.month === right.month && left.day === right.day; }
+function formatPickupDate(parts, currentParts) {
+  if (isSameMalaysiaDate(parts, currentParts)) return '今天';
+  const tomorrow = new Date(Date.UTC(currentParts.year, currentParts.month - 1, currentParts.day + 1));
+  const tomorrowParts = malaysiaDateParts(tomorrow);
+  return isSameMalaysiaDate(parts, tomorrowParts) ? '明天' : `${parts.year}/${String(parts.month).padStart(2, '0')}/${String(parts.day).padStart(2, '0')}`;
+}
+function slotLabel(minutes, dateParts, currentParts) { return `${formatPickupDate(dateParts, currentParts)} ${clockLabel(minutes)}`; }
+function getPickupSchedule(now = new Date()) {
+  const currentParts = malaysiaDateParts(now);
+  const currentMinutes = currentParts.hour * 60 + currentParts.minute;
+  const start = minutesFromTime(PICKUP_CONFIG.pickupStart);
+  const end = minutesFromTime(PICKUP_CONFIG.pickupEnd);
+  const isAfterClosing = currentMinutes > end;
+  const pickupDate = isAfterClosing
+    ? malaysiaDateParts(new Date(Date.UTC(currentParts.year, currentParts.month - 1, currentParts.day + 1)))
+    : currentParts;
+  const earliest = currentMinutes >= start && currentMinutes <= end ? currentMinutes + PICKUP_CONFIG.pickupBufferMinutes : start;
+  const firstAvailable = Math.max(start, start + Math.ceil((earliest - start) / PICKUP_CONFIG.pickupIntervalMinutes) * PICKUP_CONFIG.pickupIntervalMinutes);
+  const slots = Array.from({ length: Math.floor((end - start) / PICKUP_CONFIG.pickupIntervalMinutes) + 1 }, (_, index) => start + index * PICKUP_CONFIG.pickupIntervalMinutes)
+    .filter((minutes) => isAfterClosing || minutes >= firstAvailable)
+    .map((minutes) => ({ value: `${pickupDate.year}-${pickupDate.month}-${pickupDate.day}-${minutes}`, label: slotLabel(minutes, pickupDate, currentParts) }));
+  const isOpen = currentMinutes >= start && currentMinutes <= end;
+  return {
+    slots,
+    note: isAfterClosing ? '明天 · 每 15 分钟一个时段' : '今天 · 每 15 分钟一个时段',
+    defaultPickup: isOpen ? 'NOW / ASAP' : slotLabel(start, pickupDate, currentParts),
+  };
+}
+function orderCreatedAt(lang) { return new Intl.DateTimeFormat(lang === 'zh' ? 'zh-MY' : 'en-MY', { timeZone: PICKUP_CONFIG.timeZone, dateStyle: 'medium', timeStyle: 'short', hour12: false }).format(new Date()); }
 
 export default function App() {
   const [lang, setLang] = useState(getInitialLanguage);
@@ -417,10 +446,11 @@ export default function App() {
   const [pendingQuantity, setPendingQuantity] = useState(1);
   const [cartOpen, setCartOpen] = useState(false);
   const [pickupTime, setPickupTime] = useState('');
-  const [pickupWarning, setPickupWarning] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [toast, setToast] = useState('');
-  const pickupSlots = useMemo(getPickupSlots, []);
+  const [scheduleNow, setScheduleNow] = useState(() => new Date());
+  const pickupSchedule = useMemo(() => getPickupSchedule(scheduleNow), [scheduleNow]);
+  const pickupSlots = pickupSchedule.slots;
   const total = useMemo(() => cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0), [cart]);
   const quantity = cart.reduce((sum, item) => sum + item.quantity, 0);
   const t = translations[lang];
@@ -434,6 +464,15 @@ export default function App() {
     const timer = window.setTimeout(() => setToast(''), 1800);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setScheduleNow(new Date()), 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (pickupTime && !pickupSlots.some((slot) => slot.label === pickupTime)) setPickupTime('');
+  }, [pickupSlots, pickupTime]);
 
   function beginAdd(product) {
     if (product.kind) { setCustomising(product); setChoices([]); setMochiStyle(null); setMochiTier(null); setDrinkSweetness(null); setDrinkIce(null); setDrinkAddOnChoices([]); setOptionWarning(''); return; }
@@ -490,11 +529,10 @@ export default function App() {
   function updateQuantity(key, difference) { setCart((items) => items.flatMap((item) => item.key !== key ? [item] : item.quantity + difference > 0 ? [{ ...item, quantity: item.quantity + difference }] : [])); }
   function checkout() {
     if (!cart.length) { setCartOpen(true); return; }
-    if (!pickupSlots.length) { setCartOpen(true); return; }
-    if (!pickupTime) { setPickupWarning(true); setCartOpen(true); return; }
+    const selectedPickupTime = pickupTime || pickupSchedule.defaultPickup;
     const paymentText = paymentMethod === 'cash' ? t.cash : t.qr;
-    const lines = cart.map((item, index) => `${index + 1}. ${text(item.product.name, lang)} x${item.quantity}\n${item.options.map((option) => `   ${text(option.label, lang)}: ${text(option.value, lang)}`).join('\n')}${item.options.length ? '\n' : ''}   ${t.subtotal}: ${money(item.unitPrice * item.quantity)}`).join('\n\n');
-    const message = `${t.orderTitle}\n\n${t.orderTime}: ${orderCreatedAt(lang)}\n${t.pickupTime}: ${pickupTime}\n${t.paymentMethod}: ${paymentText}\n\n${t.orderItems}:\n${lines}\n\n${t.totalQuantity}: ${quantity}\n${t.total}: ${money(total)}\n\n${t.remark}: ${t.pleaseFill}\n\n${t.waitConfirm}`;
+    const lines = cart.map((item, index) => `${index + 1}. ${text(item.product.name, lang)} x${item.quantity}\n${item.options.map((option) => `   ${text(option.label, lang)}: ${text(option.value, lang)}`).join('\n')}${item.options.length ? '\n' : ''}   ${money(item.unitPrice)} × ${item.quantity} = ${money(item.unitPrice * item.quantity)}`).join('\n\n');
+    const message = `${t.orderTitle}\n\n${t.orderTime}: ${orderCreatedAt(lang)}\n${t.pickupTime}: ${selectedPickupTime}\n${t.paymentMethod}: ${paymentText}\n\n${t.orderItems}:\n${lines}\n\n${t.totalQuantity}: ${quantity}\n${t.total}: ${money(total)}\n\n${t.remark}: ${t.pleaseFill}\n\n${t.waitConfirm}`;
     window.location.href = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
   }
   const section = (id, eyebrow, title, list, extra = null, renderCard = null) => <section className="menu-section" id={id} aria-labelledby={`${id}-title`}><div className="section-heading"><div><small>{eyebrow}</small><h2 id={`${id}-title`}>{title}</h2></div>{extra}</div><div className={id === 'drinks' ? 'drink-list' : 'card-grid'}>{list.map((product) => renderCard ? renderCard(product) : <ProductCard key={product.id} product={product} onAdd={beginAdd} lang={lang} />)}</div></section>;
@@ -513,7 +551,7 @@ export default function App() {
     {section('drinks', t.drinksEyebrow, t.drinksTitle, drinks)}
     <section className="footer-note"><b>{t.footerTitle}</b><span>{t.footerBody}</span></section>
 
-    <aside className={`cart-dock ${cartOpen ? 'open' : ''}`} aria-label={t.cart}><button className="cart-bar" type="button" onClick={() => setCartOpen((open) => !open)}><span>🛒 {t.cart}<b>{quantity}</b></span><strong>{quantity ? money(total) : t.tonightQuestion}</strong><i>{cartOpen ? '⌄' : '⌃'}</i></button>{cartOpen && <div className="cart-panel">{cart.length === 0 ? <p className="empty-cart">{t.emptyCart}</p> : <><div className="cart-items">{cart.map((item) => <article className="cart-item" key={item.key}><div><h3>{text(item.product.name, lang)}</h3>{item.options.map((option) => <p key={`${option.groupId}-${option.valueId}`}>{text(option.label, lang)}: {text(option.value, lang)}</p>)}<b>{money(item.unitPrice)}</b></div><div className="quantity"><button type="button" aria-label={t.decreaseQuantity} onClick={() => updateQuantity(item.key, -1)}>−</button><span>{item.quantity}</span><button type="button" aria-label={t.increaseQuantity} onClick={() => updateQuantity(item.key, 1)}>+</button></div></article>)}</div><div className="pickup"><div><b>{t.selectPickupTime}</b><span>{t.todayEvery}</span></div>{pickupSlots.length ? <div className="pickup-slots">{pickupSlots.map((slot) => <button type="button" className={pickupTime === slot.label ? 'selected' : ''} key={slot.value} onClick={() => { setPickupTime(slot.label); setPickupWarning(false); }}>{slot.label}</button>)}</div> : <p>{t.closedToday}</p>}{pickupWarning && <em>{t.pickupRequired}</em>}</div><div className="payment"><b>{t.paymentMethod}</b><div><button type="button" className={paymentMethod === 'cash' ? 'selected' : ''} onClick={() => setPaymentMethod('cash')}>{t.cash}</button><button type="button" className={paymentMethod === 'qr' ? 'selected' : ''} onClick={() => setPaymentMethod('qr')}>{t.qr}</button></div></div><div className="cart-totals"><span>{t.totalQuantity}: {quantity}</span><strong>{t.total}: {money(total)}</strong></div><button className="checkout" type="button" disabled={!pickupSlots.length} onClick={checkout}>{t.sendWhatsapp} <span>{money(total)}</span></button></>}</div>}</aside>
+    <aside className={`cart-dock ${cartOpen ? 'open' : ''}`} aria-label={t.cart}><button className="cart-bar" type="button" onClick={() => setCartOpen((open) => !open)}><span>🛒 {t.cart}<b>{quantity}</b></span><strong>{quantity ? money(total) : t.tonightQuestion}</strong><i>{cartOpen ? '⌄' : '⌃'}</i></button>{cartOpen && <div className="cart-panel">{cart.length === 0 ? <p className="empty-cart">{t.emptyCart}</p> : <><div className="cart-items">{cart.map((item) => <article className="cart-item" key={item.key}><div><h3>{text(item.product.name, lang)}</h3>{item.options.map((option) => <p key={`${option.groupId}-${option.valueId}`}>{text(option.label, lang)}: {text(option.value, lang)}</p>)}<b>{money(item.unitPrice)}</b></div><div className="quantity"><button type="button" aria-label={t.decreaseQuantity} onClick={() => updateQuantity(item.key, -1)}>−</button><span>{item.quantity}</span><button type="button" aria-label={t.increaseQuantity} onClick={() => updateQuantity(item.key, 1)}>+</button></div></article>)}</div><div className="pickup"><div><b>{t.selectPickupTime}</b><span>{pickupSchedule.note}</span></div><p>{pickupTime || pickupSchedule.defaultPickup}</p><div className="pickup-slots">{pickupSlots.map((slot) => <button type="button" className={pickupTime === slot.label ? 'selected' : ''} key={slot.value} onClick={() => setPickupTime(slot.label)}>{slot.label}</button>)}</div></div><div className="payment"><b>{t.paymentMethod}</b><div><button type="button" className={paymentMethod === 'cash' ? 'selected' : ''} onClick={() => setPaymentMethod('cash')}>{t.cash}</button><button type="button" className={paymentMethod === 'qr' ? 'selected' : ''} onClick={() => setPaymentMethod('qr')}>{t.qr}</button></div></div><div className="cart-totals"><span>{t.totalQuantity}: {quantity}</span><strong>{t.total}: {money(total)}</strong></div><button className="checkout" type="button" onClick={checkout}>{t.sendWhatsapp} <span>{money(total)}</span></button></>}</div>}</aside>
 
     {toast && <div className="toast" role="status">{toast}</div>}
     {customising && <div className="sheet-mask"><section className="option-sheet" role="dialog" aria-modal="true" aria-labelledby="option-title"><button className="sheet-close" type="button" aria-label={t.close} onClick={() => { setCustomising(null); setOptionWarning(''); }}>×</button><small>{t.tonightOrder}</small><h2 id="option-title">{text(customising.name, lang)}</h2>{customising.kind === 'classic' && <OptionGroup title={customising.optionGroups[0].label} options={customising.optionGroups[0].choices} choices={choices} toggle={(item) => toggleChoice(item, customising.optionGroups[0].max)} min={customising.optionGroups[0].min} max={customising.optionGroups[0].max} lang={lang} t={t} />}{customising.kind === 'mochi' && <><OptionGroup title={t.chooseMochiStyle} options={[{ id: 'inside-mochi', name: { zh: '内烤麻薯', en: 'Baked-in Mochi' } }, { id: 'outside-mochi', name: { zh: '外夹麻薯', en: 'Outside Mochi' } }]} choices={mochiStyle ? [mochiStyle] : []} toggle={(item) => { setMochiStyle(item); setOptionWarning(''); }} lang={lang} t={t} /><OptionGroup title={t.chooseMochiTier} options={mochiTiers} choices={mochiTier ? [mochiTier] : []} toggle={(tier) => { setMochiTier(tier); setChoices([]); setOptionWarning(''); }} formatOption={(tier) => tier.price ? `${text(tier.label, lang)} · ${money(tier.price)}` : text(tier.label, lang)} lang={lang} t={t} />{mochiTier && <OptionGroup title={mochiTier.count === 2 ? t.chooseTwo(text(mochiTier.label, lang)) : t.chooseOne(text(mochiTier.label, lang))} options={mochiTier.flavours} choices={choices} toggle={(item) => toggleChoice(item, mochiTier.count)} formatOption={(item) => item.price ? `${text(item.name, lang)} · ${money(item.price)}` : text(item.name, lang)} lang={lang} t={t} />}</>}{customising.kind === 'drink' && <><OptionGroup title={customising.optionGroups[0].label} options={customising.optionGroups[0].choices} choices={drinkSweetness ? [drinkSweetness] : []} toggle={(item) => { setDrinkSweetness(item); setOptionWarning(''); }} lang={lang} t={t} /><OptionGroup title={customising.optionGroups[1].label} options={customising.optionGroups[1].choices} choices={drinkIce ? [drinkIce] : []} toggle={(item) => { setDrinkIce(item); setOptionWarning(''); }} lang={lang} t={t} /><OptionGroup title={customising.optionGroups[2].label} options={customising.optionGroups[2].choices} choices={drinkAddOnChoices} toggle={(item) => toggleDrinkAddOn(item, customising.optionGroups[2].max)} formatOption={(item) => `+ ${text(item.name, lang).replace(' (+RM1)', '')} +RM${item.price}`} lang={lang} t={t} /></>}{customising.kind === 'black-sesame' && <><div className="option-group"><label>{t.blackSesameBase}</label><div><button type="button" className="selected" disabled>黑芝麻</button></div></div><OptionGroup title={t.blackSesameExtras} options={blackSesameExtraFlavours} choices={choices} toggle={(item) => toggleChoice(item, blackSesameExtraFlavours.length)} formatOption={(item) => `${text(item.name, lang)} +RM${item.price}`} lang={lang} t={t} /><div className="option-total"><span>{t.selectionTotal}</span><strong>{money(customising.price + choices.reduce((sum, flavour) => sum + flavour.price, 0))}</strong></div></>}{optionWarning && <p className="option-warning">{optionWarning}</p>}<button className="add-confirm" type="button" onClick={confirmOptions}>{t.addToCart}</button></section></div>}
